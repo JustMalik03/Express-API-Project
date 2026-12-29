@@ -1,2 +1,2 @@
 # Week 1 - Simple Express API
-The goal of this project was to create an express API that is able to fetch data from a array of hard-coded data. 
+This repository was created in order to create a secure Express API using Nodejs
