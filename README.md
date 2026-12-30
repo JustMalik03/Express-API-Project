@@ -9,6 +9,7 @@ This repository was created in order to create a secure Express API using Nodejs
 
 Be sure to run the code below to create the database
 ```javascript
+npm install
 node db.js
 ```
 
