@@ -1,45 +1,17 @@
 const express = require("express");
+const Database = require("better-sqlite3");
+const db = new Database("vault.db");
 
 const router = express.Router();
 
-const items = [
-  {
-    id: 1,
-    title: "Week 1 Tasks",
-    type: "note",
-    content: "Building a simple express API",
-    tag: ["study"],
-  },
-  {
-    id: 2,
-    title: "Random Link",
-    type: "link",
-    content: "https://randomlink.com",
-    tag: ["miscallaneous"],
-  },
-  {
-    id: 3,
-    title: "Link to To-Do List App",
-    type: "link",
-    content: "https://todoapp.com",
-    tag: ["reference"],
-  },
-  {
-    id: 4,
-    title: "Hashmap Practice",
-    type: "note",
-    content: "Remember to complete course on Hashmaps",
-    tag: ["study", "dsa"],
-  },
-];
-
 const allowedTypes = ["link", "note"];
 
-const validateItem = (title, type, content) => {
+const validateItem = (title, type, content, tag) => {
   if (
     title.trim().length >= 100 ||
     !allowedTypes.includes(type) ||
-    (type === "link" && !/^http/.test(content))
+    (type === "link" && !/^http/.test(content)) ||
+    !Array.isArray(tag)
   )
     return false;
 
@@ -56,7 +28,9 @@ router.get("/items", (req, res) => {
   const type = req.query.type;
   const tag = req.query.tag;
 
-  let filteredItems = items;
+  const allItems = db.prepare(`SELECT * FROM items`);
+
+  let filteredItems = allItems.all();
 
   if (type) filteredItems = filteredItems.filter((item) => item.type === type);
 
@@ -69,11 +43,9 @@ router.get("/items", (req, res) => {
 router.get("/items/:id", (req, res) => {
   const id = Number(req.params.id);
 
-  items.forEach((item) => {
-    if (item.id === id) {
-      return res.send(item);
-    }
-  });
+  const item = db.prepare(`SELECT * FROM items WHERE id = ?`).get(id);
+
+  if (item) return res.send(item);
 
   return res.status(404).json({ error: "Item not found" });
 });
@@ -82,65 +54,94 @@ router.get("/stats", (req, res) => {
   let notes = 0,
     links = 0;
 
+  const items = db.prepare(`SELECT type FROM items`).all();
+
   items.forEach((item) => {
     if (item.type === "note") notes++;
     else if (item.type === "link") links++;
   });
 
   res.json({
-    message: `There are ${notes} notes and ${links} links in this array`,
+    message: `There are ${notes} note(s) and ${links} link(s) in the vault`,
   });
 });
 
 router.post("/items", (req, res) => {
-  const { title, type, content } = req.body;
+  const { title, type, content, tag } = req.body;
 
-  if (!title || !type || !content)
+  if (!title || !type || !content || !tag)
     return res.status(400).json({ message: "Missing required fields" });
 
-  if (!validateItem(title, type, content))
+  if (!validateItem(title, type, content, tag))
     return res.status(400).json({ message: "Invalid request" });
 
-  const id = items.length + 1;
   const newItem = {
-    id,
     title,
     type,
     content,
+    tag: JSON.stringify(tag),
   };
+
+  const keys = Object.keys(newItem);
+  const values = Object.values(newItem);
+
+  const placeholders = keys.map(() => `?`).join(', ')
+
+  const setClause = keys.join(", ");
+
+  const insert = db.prepare(`INSERT INTO items (${setClause}) VALUES (${placeholders})`)
+
+  insert.run(...values);
 
   res.status(201).json(newItem);
 });
 
 router.put("/items/:id", (req, res) => {
   const id = Number(req.params.id);
+
+  const items = db.prepare(`SELECT * FROM items`).all();
+
   const idx = items.findIndex((item) => item.id === id);
 
   if (idx === -1) return res.status(404).json({ error: "Item does not exist" });
 
-  const { title, type, content } = req.body;
+  const { title, type, content, tag } = req.body;
 
- if (!validateItem(title, type, content))
+  if (!validateItem(title, type, content, tag))
     return res.status(400).json({ message: "Invalid request" });
 
   const updatedItem = {
-    id,
     title,
     type,
     content,
+    tag: JSON.stringify(tag)
   };
+
+  const keys = Object.keys(updatedItem);
+
+  const setClause = keys.map((key) => `${key} = ?`).join(', ');
+
+  const values =  [...Object.values(updatedItem), id];
+
+  const update = db.prepare(`UPDATE items SET ${setClause} WHERE id = ?`)
+
+  update.run(values);
 
   res.status(200).json(updatedItem);
 });
 
 router.delete("/items/:id", (req, res) => {
   const id = Number(req.params.id);
+  const items = db.prepare(`SELECT * FROM items`).all();
+
   const idx = items.findIndex((item) => item.id === id);
   const item = items[idx];
 
   if (idx === -1) return res.status(404).json({ error: "Item does not exist" });
 
-  return res.status(200).json({ item, message: "Item successfully deleted" });
+  db.prepare(`DELETE FROM items WHERE id = ?`).run(id);
+
+  res.status(200).json({ item, message: "Item successfully deleted" });
 });
 
 module.exports = router;
