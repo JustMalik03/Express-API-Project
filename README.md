@@ -5,6 +5,11 @@
 </p>
 This repository was created in order to create a secure Express API using Nodejs
 
+Be sure to run the code below to create the database
+```javascript
+node db.js
+```
+
 ## Internship
 
 This project was built during the remote [Node.js internship](https://www.skill-me-intern.in/internships/nodejs-backend?utm_source=github&utm_medium=readme&utm_campaign=project_readme) at [SkillMe](https://www.skill-me-intern.in/?utm_source=github&utm_medium=readme). Each weekly milestone was reviewed and approved by the SkillMe team.
