@@ -24,20 +24,50 @@ router.use((req, res, next) => {
   next();
 });
 
-router.get("/items", (req, res) => {
-  const type = req.query.type;
-  const tag = req.query.tag;
+router.get("/items", (req, res, next) => {
+  try {
+    const { type, tag, sort, search, page, limit } = req.query;
 
-  const allItems = db.prepare(`SELECT * FROM items`);
+    let sortClause = "";
 
-  let filteredItems = allItems.all();
+    let limitClause = "",
+      offsetClause = "";
 
-  if (type) filteredItems = filteredItems.filter((item) => item.type === type);
+    if (limit) limitClause = `LIMIT ${limit} `;
 
-  if (tag)
-    filteredItems = filteredItems.filter((item) => item.tag.includes(tag));
+    if (page && limit)
+      offsetClause = `OFFSET ${(Number(page) - 1) * Number(limit)} `;
 
-  res.json(filteredItems);
+    const paginationClause = limitClause + offsetClause;
+
+    if (sort === "newest") sortClause = "ORDER BY created_at DESC";
+
+    if (sort === "oldest") sortClause = "ORDER BY created_at ASC";
+
+    const allItems = db.prepare(
+      `SELECT * FROM items ${sortClause} ${paginationClause}`,
+    );
+
+    let filteredItems = allItems.all();
+
+    if (search) {
+      console.log(filteredItems);
+      filteredItems = filteredItems.filter((item) =>
+        item.title.includes(search),
+      );
+      return res.json(filteredItems);
+    }
+
+    if (type)
+      filteredItems = filteredItems.filter((item) => item.type === type);
+
+    if (tag)
+      filteredItems = filteredItems.filter((item) => item.tag.includes(tag));
+
+    res.json(filteredItems);
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get("/items/:id", (req, res) => {
@@ -47,101 +77,142 @@ router.get("/items/:id", (req, res) => {
 
   if (item) return res.send(item);
 
-  return res.status(404).json({ error: "Item not found" });
+  const error = new Error("Item does not exist");
+  error.statusCode = 404
+  throw error
 });
 
-router.get("/stats", (req, res) => {
-  let notes = 0,
-    links = 0;
+router.get("/stats", (req, res, next) => {
+  try {
+    let notes = 0,
+      links = 0;
 
-  const items = db.prepare(`SELECT type FROM items`).all();
+    const items = db.prepare(`SELECT type FROM items`).all();
 
-  items.forEach((item) => {
-    if (item.type === "note") notes++;
-    else if (item.type === "link") links++;
-  });
+    items.forEach((item) => {
+      if (item.type === "note") notes++;
+      else if (item.type === "link") links++;
+    });
 
-  res.json({
-    message: `There are ${notes} note(s) and ${links} link(s) in the vault`,
-  });
+    res.json({
+      message: `There are ${notes} note(s) and ${links} link(s) in the vault`,
+    });
+  } catch (error) {
+    next(error)
+  }
 });
 
-router.post("/items", (req, res) => {
-  const { title, type, content, tag } = req.body;
+router.post("/items", (req, res, next) => {
+  try {
+    const { title, type, content, tag } = req.body;
 
-  if (!title || !type || !content || !tag)
-    return res.status(400).json({ message: "Missing required fields" });
+    let error;
 
-  if (!validateItem(title, type, content, tag))
-    return res.status(400).json({ message: "Invalid request" });
+    if (!title || !type || !content || !tag){
+      error = new Error("Missing required fields");
+      error.statusCode = 400;
+      throw error;
+    }
 
-  const newItem = {
-    title,
-    type,
-    content,
-    tag: JSON.stringify(tag),
-  };
+    if (!validateItem(title, type, content, tag)){
+      error = new Error("Invalid request");
+      error.statusCode = 400;
+      throw error;
+    }
 
-  const keys = Object.keys(newItem);
-  const values = Object.values(newItem);
+    const newItem = {
+      title,
+      type,
+      content,
+      tag: JSON.stringify(tag),
+    };
 
-  const placeholders = keys.map(() => `?`).join(', ')
+    const keys = Object.keys(newItem);
+    const values = Object.values(newItem);
 
-  const setClause = keys.join(", ");
+    const placeholders = keys.map(() => `?`).join(", ");
 
-  const insert = db.prepare(`INSERT INTO items (${setClause}) VALUES (${placeholders})`)
+    const columns = keys.join(", ");
 
-  insert.run(...values);
+    const insert = db.prepare(
+      `INSERT INTO items (${columns}) VALUES (${placeholders})`,
+    );
 
-  res.status(201).json(newItem);
+    insert.run(...values);
+
+    res.status(201).json(newItem);
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.put("/items/:id", (req, res) => {
-  const id = Number(req.params.id);
+router.put("/items/:id", (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
 
-  const items = db.prepare(`SELECT * FROM items`).all();
+    const items = db.prepare(`SELECT * FROM items`).all();
 
-  const idx = items.findIndex((item) => item.id === id);
+    const idx = items.findIndex((item) => item.id === id);
 
-  if (idx === -1) return res.status(404).json({ error: "Item does not exist" });
+    let error;
 
-  const { title, type, content, tag } = req.body;
+    if (idx === -1){
+      error = new Error("Item does not exist");
+      error.statusCode = 404;
+      throw error;
+    }
 
-  if (!validateItem(title, type, content, tag))
-    return res.status(400).json({ message: "Invalid request" });
+    const { title, type, content, tag } = req.body;
 
-  const updatedItem = {
-    title,
-    type,
-    content,
-    tag: JSON.stringify(tag)
-  };
+    if (!validateItem(title, type, content, tag)){
+      error = new Error("Invalid request");
+      error.statusCode = 400;
+      throw error;
+    }
+    const updatedItem = {
+      title,
+      type,
+      content,
+      tag: JSON.stringify(tag),
+    };
 
-  const keys = Object.keys(updatedItem);
+    const keys = Object.keys(updatedItem);
 
-  const setClause = keys.map((key) => `${key} = ?`).join(', ');
+    const setClause = keys.map((key) => `${key} = ?`).join(", ");
 
-  const values =  [...Object.values(updatedItem), id];
+    const values = [...Object.values(updatedItem), id];
 
-  const update = db.prepare(`UPDATE items SET ${setClause} WHERE id = ?`)
+    const update = db.prepare(`UPDATE items SET ${setClause} WHERE id = ?`);
 
-  update.run(values);
+    update.run(values);
 
-  res.status(200).json(updatedItem);
+    res.status(200).json(updatedItem);
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.delete("/items/:id", (req, res) => {
-  const id = Number(req.params.id);
-  const items = db.prepare(`SELECT * FROM items`).all();
+router.delete("/items/:id", (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const items = db.prepare(`SELECT * FROM items`).all();
 
-  const idx = items.findIndex((item) => item.id === id);
-  const item = items[idx];
+    const idx = items.findIndex((item) => item.id === id);
+    const item = items[idx];
+    
 
-  if (idx === -1) return res.status(404).json({ error: "Item does not exist" });
+    if (idx === -1){
+      const error = new Error("Item does not exist");
+      error.statusCode = 404;
+      throw error;
+    }
 
-  db.prepare(`DELETE FROM items WHERE id = ?`).run(id);
+    db.prepare(`DELETE FROM items WHERE id = ?`).run(id);
 
-  res.status(200).json({ item, message: "Item successfully deleted" });
+    res.status(200).json({ item, message: "Item successfully deleted" });
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;
