@@ -35,6 +35,17 @@ const items = [
 
 const allowedTypes = ["link", "note"];
 
+const validateItem = (title, type, content) => {
+  if (
+    title.trim().length >= 100 ||
+    !allowedTypes.includes(type) ||
+    (type === "link" && !/^http/.test(content))
+  )
+    return false;
+
+  return true;
+};
+
 router.use((req, res, next) => {
   const date = new Date().toISOString();
   console.log(`${req.method} ${req.url} - ${date}`);
@@ -49,7 +60,8 @@ router.get("/items", (req, res) => {
 
   if (type) filteredItems = filteredItems.filter((item) => item.type === type);
 
-  if (tag)  filteredItems = filteredItems.filter((item) => item.tag.includes(tag));
+  if (tag)
+    filteredItems = filteredItems.filter((item) => item.tag.includes(tag));
 
   res.json(filteredItems);
 });
@@ -86,22 +98,8 @@ router.post("/items", (req, res) => {
   if (!title || !type || !content)
     return res.status(400).json({ message: "Missing required fields" });
 
-  const validType = allowedTypes.includes(type);
-  const validContent =
-    type === "note" || (type === "link" && /^http/.test(content));
-
-  if (title.length >= 100)
-    return res
-      .status(400)
-      .json({ error: "Title must be less than 100 characters" });
-
-  if (!validType)
-    return res.status(400).json({ error: "Type must be a link or note" });
-
-  if (!validContent)
-    return res
-      .status(400)
-      .json({ error: "Content with a link type must start with http" });
+  if (!validateItem(title, type, content))
+    return res.status(400).json({ message: "Invalid request" });
 
   const id = items.length + 1;
   const newItem = {
@@ -122,22 +120,8 @@ router.put("/items/:id", (req, res) => {
 
   const { title, type, content } = req.body;
 
-  const validType = type === "note" || type === "link";
-  const validContent =
-    type === "note" || (type === "link" && /^http/.test(content));
-
-  if (title.length >= 100)
-    return res
-      .status(400)
-      .json({ error: "Title must be less than 100 characters" });
-
-  if (!validType)
-    return res.status(400).json({ error: "Type must be a link or note" });
-
-  if (!validContent)
-    return res
-      .status(400)
-      .json({ error: "Content with a link type must start with http" });
+ if (!validateItem(title, type, content))
+    return res.status(400).json({ message: "Invalid request" });
 
   const updatedItem = {
     id,
