@@ -14,3 +14,13 @@ app.listen(3000, () => {
   console.log("Server running on port 3000...");
 });
 
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  const statusCode = err.statusCode || 500
+  res.status(statusCode).json({message: err.message || "Something went wrong"})
+});
+
+
