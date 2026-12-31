@@ -26,12 +26,29 @@ router.use((req, res, next) => {
 
 router.get("/items", (req, res, next) => {
   try {
-    const { type, tag, sort, search, page, limit } = req.query;
+    const { type, tag, sort, search} = req.query;
+    const page = Number(req.query.page), limit = Number(req.query.limit)
 
     let sortClause = "";
 
     let limitClause = "",
       offsetClause = "";
+
+    let error;
+
+    const pageExists = typeof page !== undefined, limitExists = typeof limit !== undefined
+
+    if((pageExists && page < 0) || (limitExists && limit < 0)){
+      error = new Error("Page and limit query must be a positive integer");
+      error.statusCode = 400;
+      throw error;
+    }
+    
+    if(limitExists && limit > 50){
+      error = new Error("Limit cannot exceed 50");
+      error.statusCode = 400;
+      throw error;
+    }
 
     if (limit) limitClause = `LIMIT ${limit} `;
 
@@ -78,8 +95,8 @@ router.get("/items/:id", (req, res) => {
   if (item) return res.send(item);
 
   const error = new Error("Item does not exist");
-  error.statusCode = 404
-  throw error
+  error.statusCode = 404;
+  throw error;
 });
 
 router.get("/stats", (req, res, next) => {
@@ -98,7 +115,7 @@ router.get("/stats", (req, res, next) => {
       message: `There are ${notes} note(s) and ${links} link(s) in the vault`,
     });
   } catch (error) {
-    next(error)
+    next(error);
   }
 });
 
@@ -108,13 +125,13 @@ router.post("/items", (req, res, next) => {
 
     let error;
 
-    if (!title || !type || !content || !tag){
+    if (!title || !type || !content || !tag) {
       error = new Error("Missing required fields");
       error.statusCode = 400;
       throw error;
     }
 
-    if (!validateItem(title, type, content, tag)){
+    if (!validateItem(title, type, content, tag)) {
       error = new Error("Invalid request");
       error.statusCode = 400;
       throw error;
@@ -156,7 +173,7 @@ router.put("/items/:id", (req, res, next) => {
 
     let error;
 
-    if (idx === -1){
+    if (idx === -1) {
       error = new Error("Item does not exist");
       error.statusCode = 404;
       throw error;
@@ -164,7 +181,7 @@ router.put("/items/:id", (req, res, next) => {
 
     const { title, type, content, tag } = req.body;
 
-    if (!validateItem(title, type, content, tag)){
+    if (!validateItem(title, type, content, tag)) {
       error = new Error("Invalid request");
       error.statusCode = 400;
       throw error;
@@ -199,9 +216,8 @@ router.delete("/items/:id", (req, res, next) => {
 
     const idx = items.findIndex((item) => item.id === id);
     const item = items[idx];
-    
 
-    if (idx === -1){
+    if (idx === -1) {
       const error = new Error("Item does not exist");
       error.statusCode = 404;
       throw error;
