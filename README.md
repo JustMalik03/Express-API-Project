@@ -1,12 +1,15 @@
-# Week 1 - Simple Express API
+# Simple Express API
 <p align="left">
   <img src="https://img.shields.io/badge/github-repo-blue?logo=github">
   <img src="https://img.shields.io/badge/npm-12.0.2-blue">
 </p>
 This repository was created in order to create a secure Express API using Nodejs
 
+## Setup Instructions
+
 Be sure to run the code below to create the database
 ```javascript
+npm install
 node db.js
 ```
 
