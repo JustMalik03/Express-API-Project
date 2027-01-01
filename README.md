@@ -3,7 +3,7 @@
   <img src="https://img.shields.io/badge/github-repo-blue?logo=github">
   <img src="https://img.shields.io/badge/npm-12.0.2-blue">
 </p>
-This repository was created in order to create a secure Express API using Nodejs
+This repository was created in order to create a secure Express API using Nodejs and Expressjs
 
 ## Setup Instructions
 
@@ -12,7 +12,7 @@ This repository was created in order to create a secure Express API using Nodejs
 npm install
 ```
 
-2. In that same terminal run the following commands to start the projecr
+2. In that same terminal run the following commands to start the project
 ```javascript
 node db.js
 npm run dev
