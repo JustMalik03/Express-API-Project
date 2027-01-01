@@ -3,6 +3,7 @@ const Database = require("better-sqlite3");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const authenticate = require("../authenticate");
+const { rateLimit } = require("express-rate-limit");
 const db = new Database("vault.db");
 
 const router = express.Router();
@@ -21,13 +22,28 @@ const validateItem = (title, type, content, tag) => {
   return true;
 };
 
+const authLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000, // 5 minutes
+  limit: 5,
+  skipSuccessfulRequests: true,
+  message: {error: "Too many login attempts from this IP, Please try again in 5 minutes"}
+})
+
+const itemLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 100,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {error: "Too many requests from this IP, Please try again later"}
+})
+
 router.use((req, res, next) => {
   const date = new Date().toISOString();
   console.log(`${req.method} ${req.url} - ${date}`);
   next();
 });
 
-router.get("/items", authenticate, (req, res, next) => {
+router.get("/items", authenticate, itemLimiter, (req, res, next) => {
   try {
     const { type, tag, sort, search } = req.query;
     const page = Number(req.query.page),
@@ -97,7 +113,7 @@ router.get("/items", authenticate, (req, res, next) => {
   }
 });
 
-router.get("/items/:id", authenticate, (req, res) => {
+router.get("/items/:id", authenticate, itemLimiter, (req, res) => {
   const id = Number(req.params.id);
 
   const item = db.prepare(`SELECT * FROM items WHERE id = ? AND user_id = ?`).all(id, Number(req.user.id));
@@ -111,7 +127,7 @@ router.get("/items/:id", authenticate, (req, res) => {
   throw error;
 });
 
-router.get("/stats", authenticate, (req, res, next) => {
+router.get("/stats", authenticate, itemLimiter, (req, res, next) => {
   try {
     let notes = 0,
       links = 0;
@@ -133,7 +149,7 @@ router.get("/stats", authenticate, (req, res, next) => {
   }
 });
 
-router.post("/auth/register", (req, res, next) => {
+router.post("/auth/register", authLimiter, (req, res, next) => {
   try {
     const { email, password } = req.body;
 
@@ -178,7 +194,7 @@ router.post("/auth/register", (req, res, next) => {
   }
 });
 
-router.post("/auth/login", (req, res, next) => {
+router.post("/auth/login", authLimiter, (req, res, next) => {
   try {
     const { email, password } = req.body;
     let error;
@@ -216,7 +232,7 @@ router.post("/auth/login", (req, res, next) => {
   }
 });
 
-router.post("/items", authenticate, (req, res, next) => {
+router.post("/items", authenticate, itemLimiter, (req, res, next) => {
   try {
     const { title, type, content, tag } = req.body;
 
@@ -261,7 +277,7 @@ router.post("/items", authenticate, (req, res, next) => {
   }
 });
 
-router.put("/items/:id", authenticate, (req, res, next) => {
+router.put("/items/:id", authenticate, itemLimiter, (req, res, next) => {
   try {
     const id = Number(req.params.id);
 
@@ -305,7 +321,7 @@ router.put("/items/:id", authenticate, (req, res, next) => {
   }
 });
 
-router.delete("/items/:id", authenticate, (req, res, next) => {
+router.delete("/items/:id", authenticate, itemLimiter, (req, res, next) => {
   try {
     const id = Number(req.params.id);
     const user_id = Number(req.user.id)
