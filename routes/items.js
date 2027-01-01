@@ -1,5 +1,8 @@
 const express = require("express");
 const Database = require("better-sqlite3");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const authenticate = require("../authenticate");
 const db = new Database("vault.db");
 
 const router = express.Router();
@@ -24,10 +27,11 @@ router.use((req, res, next) => {
   next();
 });
 
-router.get("/items", (req, res, next) => {
+router.get("/items", authenticate, (req, res, next) => {
   try {
-    const { type, tag, sort, search} = req.query;
-    const page = Number(req.query.page), limit = Number(req.query.limit)
+    const { type, tag, sort, search } = req.query;
+    const page = Number(req.query.page),
+      limit = Number(req.query.limit);
 
     let sortClause = "";
 
@@ -36,15 +40,16 @@ router.get("/items", (req, res, next) => {
 
     let error;
 
-    const pageExists = typeof page !== undefined, limitExists = typeof limit !== undefined
+    const pageExists = typeof page !== undefined,
+      limitExists = typeof limit !== undefined;
 
-    if((pageExists && page < 0) || (limitExists && limit < 0)){
+    if ((pageExists && page < 0) || (limitExists && limit < 0)) {
       error = new Error("Page and limit query must be a positive integer");
       error.statusCode = 400;
       throw error;
     }
-    
-    if(limitExists && limit > 50){
+
+    if (limitExists && limit > 50) {
       error = new Error("Limit cannot exceed 50");
       error.statusCode = 400;
       throw error;
@@ -61,18 +66,23 @@ router.get("/items", (req, res, next) => {
 
     if (sort === "oldest") sortClause = "ORDER BY created_at ASC";
 
-    const allItems = db.prepare(
-      `SELECT * FROM items ${sortClause} ${paginationClause}`,
-    );
+    let filteredItems = db
+      .prepare(
+        `SELECT * FROM items ${sortClause} ${paginationClause} WHERE user_id = ?`,
+      )
+      .all(req.user.id);
 
-    let filteredItems = allItems.all();
+    if (filteredItems.length === 0)
+      return res
+        .status(200)
+        .json({ message: "You have not created any items" });
 
     if (search) {
       console.log(filteredItems);
       filteredItems = filteredItems.filter((item) =>
         item.title.includes(search),
       );
-      return res.json(filteredItems);
+      return res.json({filteredItems, message: "Item List"});
     }
 
     if (type)
@@ -81,45 +91,132 @@ router.get("/items", (req, res, next) => {
     if (tag)
       filteredItems = filteredItems.filter((item) => item.tag.includes(tag));
 
-    res.json(filteredItems);
+    res.json({filteredItems, message: "Item List"});
   } catch (error) {
     next(error);
   }
 });
 
-router.get("/items/:id", (req, res) => {
+router.get("/items/:id", authenticate, (req, res) => {
   const id = Number(req.params.id);
 
-  const item = db.prepare(`SELECT * FROM items WHERE id = ?`).get(id);
+  const item = db.prepare(`SELECT * FROM items WHERE id = ? AND user_id = ?`).all(id, Number(req.user.id));
 
-  if (item) return res.send(item);
+  if(item.length === 0) return res.json({message: "Item does not exist"});
+
+  if (item) return res.json({item, message: "Item Found"});
 
   const error = new Error("Item does not exist");
   error.statusCode = 404;
   throw error;
 });
 
-router.get("/stats", (req, res, next) => {
+router.get("/stats", authenticate, (req, res, next) => {
   try {
     let notes = 0,
       links = 0;
 
-    const items = db.prepare(`SELECT type FROM items`).all();
+    const items = db.prepare(`SELECT type FROM items WHERE user_id = ?`).all(Number(req.user.id));
 
     items.forEach((item) => {
       if (item.type === "note") notes++;
       else if (item.type === "link") links++;
     });
 
+    if(notes === 0 && links === 0) return res.json({message: "Your item list is empty"});
+
     res.json({
-      message: `There are ${notes} note(s) and ${links} link(s) in the vault`,
+      message: `There are ${notes} note(s) and ${links} link(s) in your item list`,
     });
   } catch (error) {
     next(error);
   }
 });
 
-router.post("/items", (req, res, next) => {
+router.post("/auth/register", (req, res, next) => {
+  try {
+    const { email, password } = req.body;
+
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+    let error;
+
+    const user = db
+      .prepare("SELECT email FROM users WHERE email = ?")
+      .get(email);
+
+    if (user) {
+      error = new Error("User already exists");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (!emailRegex.test(email)) {
+      error = new Error("Please enter a valid email");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (password.trim().length < 8) {
+      error = new Error("Password must have at least 8 characters");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const salt = bcrypt.genSaltSync(10);
+    const passwordHash = bcrypt.hashSync(password, salt);
+
+    const insert = db.prepare(
+      `INSERT INTO users (email, passwordHash) VALUES (?, ?)`,
+    );
+
+    insert.run(email, passwordHash);
+
+    res.status(201).json({ message: "User has been successfully registered" });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/auth/login", (req, res, next) => {
+  try {
+    const { email, password } = req.body;
+    let error;
+
+    const user = db
+      .prepare("SELECT id, email, passwordHash FROM users WHERE email = ?")
+      .get(email);
+
+    if (!user) {
+      error = new Error("Invalid credentials");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const isMatch = bcrypt.compareSync(password, user.passwordHash);
+
+    if (!isMatch) {
+      error = new Error("Invalid credentials");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const id = user.id;
+    const loginEmail = user.email;
+
+    const token = jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "1h" });
+
+    delete user.passwordHash;
+
+    res
+      .status(200)
+      .json({ token, message: "Login Successful", loginEmail, id });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/items", authenticate, (req, res, next) => {
   try {
     const { title, type, content, tag } = req.body;
 
@@ -139,6 +236,7 @@ router.post("/items", (req, res, next) => {
 
     const newItem = {
       title,
+      user_id: req.user.id,
       type,
       content,
       tag: JSON.stringify(tag),
@@ -157,23 +255,21 @@ router.post("/items", (req, res, next) => {
 
     insert.run(...values);
 
-    res.status(201).json(newItem);
+    res.status(201).json({ message: "Item has been created successfully" });
   } catch (error) {
     next(error);
   }
 });
 
-router.put("/items/:id", (req, res, next) => {
+router.put("/items/:id", authenticate, (req, res, next) => {
   try {
     const id = Number(req.params.id);
 
-    const items = db.prepare(`SELECT * FROM items`).all();
-
-    const idx = items.findIndex((item) => item.id === id);
+    const items = db.prepare(`SELECT * FROM items WHERE user_id = ? AND id = ?`).all(Number(req.user.id), id);
 
     let error;
 
-    if (idx === -1) {
+    if (items.length === 0) {
       error = new Error("Item does not exist");
       error.statusCode = 404;
       throw error;
@@ -197,33 +293,31 @@ router.put("/items/:id", (req, res, next) => {
 
     const setClause = keys.map((key) => `${key} = ?`).join(", ");
 
-    const values = [...Object.values(updatedItem), id];
+    const values = [...Object.values(updatedItem), id, Number(req.user.id)];
 
-    const update = db.prepare(`UPDATE items SET ${setClause} WHERE id = ?`);
+    const update = db.prepare(`UPDATE items SET ${setClause} WHERE id = ? AND user_id = ?`);
 
     update.run(values);
 
-    res.status(200).json(updatedItem);
+    res.status(200).json({message: "Item has been successfully updated"});
   } catch (error) {
     next(error);
   }
 });
 
-router.delete("/items/:id", (req, res, next) => {
+router.delete("/items/:id", authenticate, (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const items = db.prepare(`SELECT * FROM items`).all();
+    const user_id = Number(req.user.id)
+    const item = db.prepare(`SELECT * FROM items WHERE user_id = ? AND id = ?`).all(user_id, id);
 
-    const idx = items.findIndex((item) => item.id === id);
-    const item = items[idx];
-
-    if (idx === -1) {
+    if (item.length === 0) {
       const error = new Error("Item does not exist");
       error.statusCode = 404;
       throw error;
     }
 
-    db.prepare(`DELETE FROM items WHERE id = ?`).run(id);
+    db.prepare(`DELETE FROM items WHERE id = ? AND user_id = ?`).run(id, user_id);
 
     res.status(200).json({ item, message: "Item successfully deleted" });
   } catch (error) {

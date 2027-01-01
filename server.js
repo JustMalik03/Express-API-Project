@@ -1,6 +1,6 @@
+require("dotenv").config()
 const express = require("express");
 const itemRouter = require("./routes/items")
-
 
 const app = express();
 app.use(express.json());
