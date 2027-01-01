@@ -11,8 +11,9 @@ This repository was created in order to create a secure Express API using Nodejs
 ```javascript
 npm install
 ```
+2. Create a `.env` file in your root folder of your project and follow the formatting shown in the `.env.example` file.
 
-2. In that same terminal run the following commands to start the project
+3. In that same terminal run the following commands to start the project
 ```javascript
 node db.js
 npm run dev
