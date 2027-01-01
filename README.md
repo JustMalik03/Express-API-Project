@@ -146,6 +146,7 @@ Returns a summary message with the total count of `note` and `link` items owned 
 | `200` | OK | Request succeeded (GET, PUT, DELETE, or Login) |
 | `201` | Created | User registered or new item created |
 | `400` | Bad Request | Validation failed, missing fields, invalid credentials, or bad query limits |
+| `401` | Unauthorized | Invalid or expired token |
 | `404` | Not Found | Item with the specified ID does not exist |
 
 ## Internship
